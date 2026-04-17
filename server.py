@@ -9,7 +9,6 @@ GitHub: https://github.com/yasg1988/mcp-beget
 
 import json
 import os
-import urllib.parse
 from typing import Any, Optional
 import requests
 
@@ -22,6 +21,18 @@ from mcp.types import Tool, TextContent
 BEGET_LOGIN = os.environ.get('BEGET_LOGIN', '')
 BEGET_PASSWORD = os.environ.get('BEGET_PASSWORD', '')
 BEGET_API_URL = 'https://api.beget.com/api'
+
+
+def _mask_sensitive_text(value: str) -> str:
+    """Маскирует потенциальные секреты в диагностических сообщениях."""
+    if not value:
+        return value
+
+    masked = value
+    # Пытаемся не допустить утечку паролей из URL/формы в текст ошибки.
+    if BEGET_PASSWORD:
+        masked = masked.replace(BEGET_PASSWORD, "***")
+    return masked
 
 
 def beget_request(section: str, method: str, params: Optional[dict] = None) -> dict:
@@ -55,7 +66,8 @@ def beget_request(section: str, method: str, params: Optional[dict] = None) -> d
         query_params['input_data'] = json.dumps(params)
 
     try:
-        response = requests.get(url, params=query_params, timeout=30)
+        # Передаём credentials в теле POST, чтобы не светить их в URL.
+        response = requests.post(url, data=query_params, timeout=30)
         response.raise_for_status()
         data = response.json()
 
@@ -66,7 +78,7 @@ def beget_request(section: str, method: str, params: Optional[dict] = None) -> d
             return {'success': False, 'error': data.get('answer', 'Unknown error')}
 
     except requests.exceptions.RequestException as e:
-        return {'success': False, 'error': str(e)}
+        return {'success': False, 'error': _mask_sensitive_text(str(e))}
     except json.JSONDecodeError as e:
         return {'success': False, 'error': f'JSON decode error: {e}'}
 
